@@ -18,12 +18,11 @@ import org.springframework.web.bind.annotation.RestController;
 import vc.service.TablistRenderService;
 
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
-import static vc.data.dto.Tables.TABLIST_INFO;
-import static vc.data.dto.Tables.TABLIST_TEXT;
-import static vc.data.dto.tables.Tablist.TABLIST;
+import static vc.data.dto.Tables.*;
 
 @Tags({@Tag(name = "TabList")})
 @RestController
@@ -36,10 +35,80 @@ public class TabListController {
         this.tablistRenderService = tablistRenderService;
     }
 
-    public record TablistResponse(List<TablistEntry> players, String header) { }
-    public record TablistEntry(String playerName, UUID uuid) { }
-    public record TablistInfoResponse(List<TablistInfoEntry> players, String header, int count, int prioCount, int nonPrioCount, int botCount) { }
-    public record TablistInfoEntry(String playerName, UUID uuid, boolean prio, boolean bot) { }
+    public record TablistResponse(List<TablistEntry> players, String header, String headerComponent, int count, int prioCount, int nonPrioCount, int botCount, OffsetDateTime time) { }
+    public record TablistEntry(String playerName, UUID uuid, boolean prio, boolean bot) { }
+
+    @GetMapping("/tablist")
+    @RateLimiter(name = "cached")
+    @Cacheable("tablist")
+    @ApiResponses(value = {
+        @ApiResponse(
+            responseCode = "200",
+            description = "List of online players. Also includes info about player prio and bot status as well as header text",
+            content = {
+                @Content(
+                    mediaType = "application/json",
+                    schema = @Schema(implementation = TablistResponse.class)
+                )
+            }
+        ),
+        @ApiResponse(
+            responseCode = "204",
+            description = "No data",
+            content = @Content
+        )
+    })
+    public ResponseEntity<TablistResponse> tablist() {
+        List<TablistEntry> players = dsl.selectFrom(TABLIST_INFO)
+            .fetch()
+            .stream()
+            .map(t -> new TablistEntry(t.getPlayerName(), t.getPlayerUuid(), t.getPrio(), t.getIsBot()))
+            .sorted((a, b) -> a.playerName().compareToIgnoreCase(b.playerName()))
+            .toList();
+        if (players.isEmpty()) {
+            return ResponseEntity.noContent().build();
+        }
+        var time = dsl.select(TABLIST.TIME)
+            .from(TABLIST)
+            .orderBy(TABLIST.TIME.desc())
+            .limit(1)
+            .fetchOne()
+            .component1();
+        int prioCount, nonPrioCount, botCount;
+        prioCount = nonPrioCount = botCount = 0;
+        for (int i = 0; i < players.size(); i++) {
+            TablistEntry player = players.get(i);
+            if (player.prio()) {
+                prioCount++;
+            } else {
+                nonPrioCount++;
+            }
+            if (player.bot()) {
+                botCount++;
+            }
+        }
+        var tablistTextRecord = dsl.selectFrom(TABLIST_TEXT)
+            .orderBy(TABLIST_TEXT.ID.desc())
+            .limit(1)
+            .fetchOne();
+        return ResponseEntity.ok(new TablistResponse(
+            players,
+            tablistTextRecord.getHeaderText(),
+            tablistTextRecord.getHeaderJson(),
+            players.size(),
+            prioCount,
+            nonPrioCount,
+            botCount,
+            time
+        ));
+    }
+
+    @GetMapping("/tablist/info")
+    @RateLimiter(name = "cached")
+    @Cacheable("tablist")
+    public ResponseEntity<TablistResponse> tablistInfoLegacy() {
+        return tablist();
+    }
 
     @GetMapping("/tablist/render")
     @RateLimiter(name = "cached")
@@ -74,96 +143,5 @@ public class TabListController {
             .cacheControl(CacheControl.maxAge(Duration.ofMinutes(1)))
             .lastModified(rendered.renderedAt())
             .body(rendered.png());
-    }
-
-    @GetMapping("/tablist")
-    @RateLimiter(name = "cached")
-    @Cacheable("tablist")
-    @ApiResponses(value = {
-        @ApiResponse(
-            responseCode = "200",
-            description = "List of online players",
-            content = {
-                @Content(
-                    mediaType = "application/json",
-                    schema = @Schema(implementation = TablistResponse.class)
-                )
-            }
-        ),
-        @ApiResponse(
-            responseCode = "204",
-            description = "No data",
-            content = @Content
-        )
-    })
-    public ResponseEntity<TablistResponse> onlinePlayers() {
-        List<TablistEntry> players = dsl.selectFrom(TABLIST)
-            .fetch()
-            .stream()
-            .map(t -> new TablistEntry(t.getPlayerName(), t.getPlayerUuid()))
-            .sorted((a, b) -> a.playerName().compareToIgnoreCase(b.playerName()))
-            .toList();
-        if (players.isEmpty()) {
-            return ResponseEntity.noContent().build();
-        }
-        String header = dsl.select(TABLIST_TEXT.HEADER_TEXT)
-            .from(TABLIST_TEXT)
-            .orderBy(TABLIST_TEXT.ID.desc())
-            .limit(1)
-            .fetch()
-            .getValue(0, TABLIST_TEXT.HEADER_TEXT);
-        return ResponseEntity.ok(new TablistResponse(players, header));
-    }
-
-    @GetMapping("/tablist/info")
-    @RateLimiter(name = "cached")
-    @Cacheable("tablistInfo")
-    @ApiResponses(value = {
-        @ApiResponse(
-            responseCode = "200",
-            description = "List of online players with additional info about their prio and bot status",
-            content = {
-                @Content(
-                    mediaType = "application/json",
-                    schema = @Schema(implementation = TablistInfoResponse.class)
-                )
-            }
-        ),
-        @ApiResponse(
-            responseCode = "204",
-            description = "No data",
-            content = @Content
-        )
-    })
-    public ResponseEntity<TablistInfoResponse> onlinePlayersInfo() {
-        List<TablistInfoEntry> players = dsl.selectFrom(TABLIST_INFO)
-            .fetch()
-            .stream()
-            .map(t -> new TablistInfoEntry(t.getPlayerName(), t.getPlayerUuid(), t.getPrio(), t.getIsBot()))
-            .sorted((a, b) -> a.playerName().compareToIgnoreCase(b.playerName()))
-            .toList();
-        if (players.isEmpty()) {
-            return ResponseEntity.noContent().build();
-        }
-        int prioCount, nonPrioCount, botCount;
-        prioCount = nonPrioCount = botCount = 0;
-        for (int i = 0; i < players.size(); i++) {
-            TablistInfoEntry player = players.get(i);
-            if (player.prio()) {
-                prioCount++;
-            } else {
-                nonPrioCount++;
-            }
-            if (player.bot()) {
-                botCount++;
-            }
-        }
-        String header = dsl.select(TABLIST_TEXT.HEADER_TEXT)
-            .from(TABLIST_TEXT)
-            .orderBy(TABLIST_TEXT.ID.desc())
-            .limit(1)
-            .fetch()
-            .getValue(0, TABLIST_TEXT.HEADER_TEXT);
-        return ResponseEntity.ok(new TablistInfoResponse(players, header, players.size(), prioCount, nonPrioCount, botCount));
     }
 }

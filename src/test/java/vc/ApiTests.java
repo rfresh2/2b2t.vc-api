@@ -296,7 +296,7 @@ public class ApiTests {
     @Test
     public void tablistInfoApiTest() {
         var tablistResponse = httpRequest("/tablist/info",
-            TabListController.TablistInfoResponse.class);
+            TabListController.TablistResponse.class);
         assertNotNull(tablistResponse);
         assertFalse(tablistResponse.players().isEmpty());
     }
