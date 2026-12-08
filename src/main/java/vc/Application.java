@@ -43,6 +43,8 @@ import java.util.concurrent.ScheduledExecutorService;
 			Discord Bot: https://github.com/rfresh2/2b2t.vc-discord
 			
 			In-game Bots: https://github.com/rfresh2/ZenithProxy
+			
+			In-game Chatbot Plugin: https://github.com/rfresh2/ZenithProxy-2b2t.vc-Chatbot
 			""",
 		version = "1.0.0"
 	)
