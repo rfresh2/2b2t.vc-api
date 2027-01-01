@@ -3,10 +3,10 @@ package vc;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.resttestclient.TestRestTemplate;
-import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.web.servlet.client.RestTestClient;
 import vc.api.crafthead.CraftheadRestClient;
 import vc.api.mccompanion.MCCompanionRestClient;
 import vc.api.mcprofile.MCProfileRestClient;
@@ -20,7 +20,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@AutoConfigureTestRestTemplate
+@AutoConfigureRestTestClient
 @EnabledIf("vc.ApiTests#isTestEnabled")
 public class ApiTests {
 
@@ -32,7 +32,7 @@ public class ApiTests {
     private int port;
 
     @Autowired
-    private TestRestTemplate restTemplate;
+    private RestTestClient restTestClient;
     @Autowired
     private MojangRestClient mojangRestClient;
     @Autowired
@@ -368,10 +368,20 @@ public class ApiTests {
     }
 
     private <T> T httpRequest(String url, Class<T> responseType) {
-        return restTemplate.getForObject("http://localhost:" + port + url, responseType);
+        return restTestClient.get()
+            .uri("http://localhost:" + port + url)
+            .exchange()
+            .expectBody(responseType)
+            .returnResult()
+            .getResponseBody();
     }
 
     private <T> T httpRequest(String url, Class<T> responseType, Map<String, ?> uriVariables) {
-        return restTemplate.getForObject("http://localhost:" + port + url, responseType, uriVariables);
+        return restTestClient.get()
+            .uri("http://localhost:" + port + url, uriVariables)
+            .exchange()
+            .expectBody(responseType)
+            .returnResult()
+            .getResponseBody();
     }
 }
